@@ -10,7 +10,11 @@ def serve(bundle, port, open_browser=False):
     if not (bundle / "scene.json").is_file():
         raise ValueError(f"Viewer bundle is missing scene.json: {bundle}")
     scene = json.loads((bundle / "scene.json").read_text(encoding="utf-8-sig"))
-    filenames = ("model.ply",) if scene.get("method") == "anysplat" else ("model.ply", "sparse.ply", "report.json")
+    filenames = ["model.ply"]
+    if scene.get("method") != "anysplat":
+        filenames.append("sparse.ply")
+        if scene.get("mode") != "few-view":
+            filenames.append("report.json")
     for filename in filenames:
         if not (bundle / filename).is_file():
             raise ValueError(f"Viewer bundle is missing {filename}: {bundle}")

@@ -12,6 +12,22 @@ from .io import RGB, XYZ, make_directory, save_json, source_frames, stage_frames
 COLMAP_PAIR_BASE = 2_147_483_647
 
 
+def rectification_maps(width, height, intrinsics, radial):
+    matrix = np.asarray(intrinsics, dtype=np.float64).copy()
+    # COLMAP locates pixel centers at half-integers. OpenCV uses integers.
+    matrix[:2, 2] -= .5
+    return cv2.initUndistortRectifyMap(matrix, np.array([radial, 0, 0, 0]),
+                                       None, matrix, (width, height), cv2.CV_32FC1)
+
+
+def read_photo(path):
+    # Decode through bytes to support Unicode workspace paths on Windows.
+    image = cv2.imdecode(np.frombuffer(Path(path).read_bytes(), dtype=np.uint8), cv2.IMREAD_COLOR)
+    if image is None:
+        raise ValueError(f"Could not decode photo {path}.")
+    return cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+
+
 def localize_test_views(database_path, reconstruction, frames, camera):
     """Estimate test poses using verified matches to fixed training landmarks."""
     tests = {frame["name"] for frame in frames if frame["split"] == "test"}
@@ -66,7 +82,10 @@ def localize_test_views(database_path, reconstruction, frames, camera):
 def reconstruct(images, output, order=None, holdout_every=8, max_side=1600,
                 max_features=8192, threads=4, label="Phone capture", focal_px=None):
     sources = source_frames(images, order)
-    if len(sources) < max(8, holdout_every):
+    few_view = holdout_every is None
+    if few_view and len(sources) not in (4, 5):
+        raise ValueError(f"Few-view reconstruction needs 4 or 5 photos. Found {len(sources)}.")
+    if not few_view and len(sources) < max(8, holdout_every):
         raise ValueError(f"Capture at least {max(8, holdout_every)} views for this split.")
     output = make_directory(output)
     staged = output / "staged"
@@ -94,10 +113,18 @@ def reconstruct(images, output, order=None, holdout_every=8, max_side=1600,
     train_names = {frame["name"] for frame in frames if frame["split"] == "train"}
     mapping.image_names = sorted(train_names)
     mapping.min_model_size = 3
+    if few_view:
+        mapping.mapper.init_min_num_inliers = 30
+        mapping.mapper.init_min_tri_angle = 8
+        mapping.mapper.abs_pose_min_num_inliers = 20
     reconstructions = colmap.incremental_mapping(database, staged, mapping_dir, options=mapping)
     if not reconstructions:
-        raise ValueError("COLMAP found no reconstruction. Check focus, overlap, and visible texture.")
+        fallback = " The ArUco board and masks can handle wider angles." if few_view else ""
+        raise ValueError("COLMAP found no reconstruction. Check focus, overlap, and visible texture." + fallback)
     model = max(reconstructions.values(), key=lambda r: (r.num_reg_images(), r.num_points3D()))
+    if few_view and model.num_reg_images() != len(sources):
+        raise ValueError(f"COLMAP registered {model.num_reg_images()}/{len(sources)} photos. "
+                         "Increase their overlap or use the ArUco board and masks for wide baselines.")
     if model.num_points3D() < 4:
         raise ValueError("The largest COLMAP component has too few triangulated points.")
     model.update_point_3d_errors()
@@ -108,13 +135,10 @@ def reconstruct(images, output, order=None, holdout_every=8, max_side=1600,
     if not train.keys() <= train_names:
         raise RuntimeError("COLMAP included an evaluation view in the training reconstruction.")
     camera = next(iter(model.cameras.values()))
-    heldout = localize_test_views(database, model, frames, camera)
+    heldout = {} if few_view else localize_test_views(database, model, frames, camera)
     fx, cx, cy, radial = camera.params
     matrix = np.array([[fx, 0, cx], [0, fx, cy], [0, 0, 1]])
-    cv_matrix = matrix.copy()
-    cv_matrix[:2, 2] -= 0.5
-    maps = cv2.initUndistortRectifyMap(cv_matrix, np.array([radial, 0, 0, 0]),
-                                        None, cv_matrix, (camera.width, camera.height), cv2.CV_32FC1)
+    maps = rectification_maps(camera.width, camera.height, matrix, radial)
     rectified = output / "images"
     rectified.mkdir()
     for frame in frames:
@@ -124,10 +148,9 @@ def reconstruct(images, output, order=None, holdout_every=8, max_side=1600,
             pose, frame["pose_inliers"] = heldout[name]
         frame["view"] = pose.tolist() if pose is not None else None
         if pose is not None:
-            # Decode through bytes to support Unicode workspace paths on Windows.
-            rgb = cv2.imdecode(np.frombuffer((staged / name).read_bytes(), dtype=np.uint8), cv2.IMREAD_COLOR)
-            result = cv2.remap(rgb, *maps, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-            (rectified / name).write_bytes(cv2.imencode(".png", result)[1].tobytes())
+            result = cv2.remap(read_photo(staged / name), *maps, cv2.INTER_LINEAR,
+                               borderMode=cv2.BORDER_REPLICATE)
+            (rectified / name).write_bytes(cv2.imencode(".png", cv2.cvtColor(result, cv2.COLOR_RGB2BGR))[1].tobytes())
 
     cloud = np.asarray([[*point.xyz, *point.color] for point in model.points3D.values()])
     write_ply(output / "sparse.ply", cloud, XYZ + RGB)
@@ -142,5 +165,8 @@ def reconstruct(images, output, order=None, holdout_every=8, max_side=1600,
             "points": len(cloud), "mean_reprojection_px": model.compute_mean_reprojection_error(),
         },
     }
+    if few_view:
+        manifest["mode"] = "few-view"
+        manifest["pose_method"] = "colmap"
     save_json(output / "scene.json", manifest)
     return manifest

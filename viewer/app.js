@@ -310,14 +310,16 @@ async function showEvaluatedScan(scene) {
 }
 
 async function showFewViewScan(scene) {
-  $("capture-summary").textContent = `${scene.frames.length} input photos · Pretrained reconstruction`;
+  const trained = scene.mode === "few-view";
+  const train = scene.training;
+  $("capture-summary").textContent = `${scene.frames.length} input photos · ${trained ? "Trained from scratch" : "Imported reconstruction"}`;
   $("capture-section-title").textContent = "Capture";
   $("model-section-title").textContent = "Gaussian splatting";
   $("method-label").textContent = "Sparse-view 3D Gaussian splatting";
   $("report-link").textContent = "Scene data ↗";
   $("report-link").setAttribute("aria-label", "Download scene metadata");
   $("report-link").href = "scan/scene.json";
-  for (const id of ["result-tabs", "point-mode", "sparse-link", "dimension-overlay"]) $(id).hidden = true;
+  for (const id of ["result-tabs", "dimension-overlay"]) $(id).hidden = true;
   $("viewer").removeAttribute("role");
   $("viewer").removeAttribute("aria-labelledby");
   stats("sfm-stats", [
@@ -325,18 +327,33 @@ async function showFewViewScan(scene) {
     ["Camera poses", integer(scene.frames.filter(frame => frame.view).length)],
     ["Object masks", scene.masked ? "Applied" : "None"],
   ]);
-  stats("synthesis-stats", [
-    ["Model", "AnySplat"],
-    ["Exported Gaussians", integer(scene.splats)],
-    ["Image resolution", `${scene.width} × ${scene.height} px`],
+  if (trained) {
+    $("point-mode").textContent = "Initial points";
+    $("sparse-link").textContent = "Download initial points ↗";
+    stats("synthesis-stats", [
+      ["Pose estimation", scene.pose_method === "colmap" ? "COLMAP" : "ArUco board"],
+      ["Initial points", integer(scene.initial_points)],
+      ["Trained Gaussians", integer(train.splats)],
+      ["Iterations", integer(train.iterations)],
+    ]);
+  } else {
+    for (const id of ["point-mode", "sparse-link"]) $(id).hidden = true;
+    stats("synthesis-stats", [
+      ["Method", "AnySplat"],
+      ["Exported Gaussians", integer(scene.splats)],
+    ]);
+  }
+  const [model, points] = await Promise.all([
+    resource("model.ply", "arrayBuffer"),
+    trained ? resource("sparse.ply", "arrayBuffer") : null,
   ]);
-  orbit(scene, null, readPly(await resource("model.ply", "arrayBuffer"), true), null);
+  orbit(scene, null, readPly(model, true), points ? readPly(points, false) : null);
 }
 
 async function load() {
   const scene = await resource("scene.json");
   $("subject").textContent = scene.label;
-  if (scene.method === "anysplat") await showFewViewScan(scene);
+  if (scene.mode === "few-view" || scene.method === "anysplat") await showFewViewScan(scene);
   else await showEvaluatedScan(scene);
   $("viewer-status").hidden = true;
 }

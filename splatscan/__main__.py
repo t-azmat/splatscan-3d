@@ -45,17 +45,21 @@ def parse_args():
     sfm.add_argument("--label", default="Phone capture")
     sfm.add_argument("--focal-px", type=float, help="Optional focal estimate at original image width")
 
-    few = commands.add_parser("few-view", help="Reconstruct from 4 or 5 photos with pretrained AnySplat")
+    few = commands.add_parser("few-view", help="Train 3D Gaussians from scratch on 4 or 5 photos")
     few.add_argument("images", type=Path)
     few.add_argument("output", type=Path)
-    few.add_argument("--anysplat", type=Path, default=Path(".cache/anysplat"),
-                     help="Local checkout of the AnySplat source")
-    few.add_argument("--weights", default="lhjiang/anysplat", help="Hugging Face model ID or local checkpoint folder")
     few.add_argument("--order", type=Path, help="Original filenames in capture order, one per line")
     few.add_argument("--masks", type=Path, help="Optional folder of white-on-black object masks")
+    few.add_argument("--board", action="store_true", help="Use the printable ArUco board to estimate poses")
+    few.add_argument("--marker-mm", type=float, default=30.0, help="Measured black marker width in mm")
+    few.add_argument("--sfm-max-side", type=minimum(128), default=1600, help="Maximum image edge for camera estimation")
+    few.add_argument("--focal-px", type=float, help="Optional focal estimate at original image width")
     few.add_argument("--label", help="Viewer title (defaults to the image-folder name)")
-    few.add_argument("--max-splats", type=minimum(0), default=180_000,
-                     help="Maximum exported splats (0 keeps all usable splats)")
+    training_options(few)
+    few.set_defaults(backend="torch", iterations=550)
+
+    board = commands.add_parser("board", help="Create the printable ArUco board for sparse captures")
+    board.add_argument("output", type=Path)
 
     train = commands.add_parser("train", help="Fit a Gaussian splat model")
     train.add_argument("scene", type=Path)
@@ -104,13 +108,39 @@ def render_size(args):
     return args.max_side or (800 if args.backend == "gsplat" else 168)
 
 
-def fit(args, output, count):
-    from .gaussian import train
-
+def training_background(args):
     if any(not 0 <= value <= 255 for value in args.background):
         raise ValueError("--background channels must be between 0 and 255.")
-    return train(args.scene, output, args.iterations, render_size(args), args.backend,
-                 args.device, args.max_points, count, args.seed, [value / 255 for value in args.background])
+    return [value / 255 for value in args.background]
+
+
+def fit(args, output, count, scene=None):
+    from .gaussian import train
+
+    return train(scene or args.scene, output, args.iterations, render_size(args), args.backend,
+                 args.device, args.max_points, count, args.seed, training_background(args))
+
+
+def few_view(args):
+    from .few_view import package_few_view, prepare_scene
+    from .gaussian import resolve_device
+    from .io import make_directory
+
+    training_background(args)
+    resolve_device(args.device, args.backend)
+    if args.focal_px is not None and not 0 < args.focal_px < float("inf"):
+        raise ValueError("--focal-px needs a positive finite value.")
+    if not 0 < args.marker_mm < float("inf"):
+        raise ValueError("--marker-mm needs a positive finite value.")
+    output = make_directory(args.output)
+    directory = output / "scene"
+    scene = prepare_scene(args.images, directory, args.order, args.masks, args.board, args.sfm_max_side,
+                          args.marker_mm, args.focal_px, args.label, args.background)
+    model = output / "model"
+    training = fit(args, model, None, directory)
+    package_few_view(directory, model, output / "bundle", scene, training)
+    print(f"Trained {training['splats']:,} Gaussians and saved {model / 'model.ply'}")
+    print(f'Open the result with python -m splatscan serve "{output / "bundle"}" --open')
 
 
 def score(args, model, output):
@@ -189,13 +219,11 @@ def main():
                                  args.max_features, args.threads, args.label, args.focal_px)
             print(json.dumps(result["sfm"], indent=2))
         elif args.command == "few-view":
-            from .few_view import reconstruct_few
-            if 0 < args.max_splats < 4:
-                raise ValueError("--max-splats must be 0 or at least 4.")
-            scene = reconstruct_few(args.images, args.output, args.anysplat, args.weights, args.order,
-                                    args.masks, args.label, args.max_splats)
-            print(f"Exported {scene['splats']:,} Gaussians to {args.output / 'model.ply'}")
-            print(f'Open the result with python -m splatscan serve "{args.output}" --open')
+            few_view(args)
+        elif args.command == "board":
+            from .calibration import save_board
+            save_board(args.output)
+            print(f"Printable ArUco board saved to {args.output}")
         elif args.command == "train":
             fit(args, args.output, args.count)
         elif args.command == "evaluate":

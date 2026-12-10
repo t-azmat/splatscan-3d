@@ -197,7 +197,7 @@ def train(scene_path, output, iterations=7000, max_side=800, backend="gsplat", d
     names = training_subset(data.names("train"), count)
     if len(names) < 2:
         raise ValueError("At least two registered training views are required.")
-    if not data.names("test"):
+    if data.scene.get("mode") != "few-view" and not data.names("test"):
         raise ValueError("No held-out cameras localized. Check the capture or inspect the COLMAP output.")
     if backend == "torch" and (max_side > 384 or (cap is not None and cap > 6000)):
         raise ValueError("Use --max-side 384 or smaller and at most 6000 points with the Torch renderer.")
@@ -261,6 +261,6 @@ def train(scene_path, output, iterations=7000, max_side=800, backend="gsplat", d
     metadata = {"iterations": iterations, "max_side": max_side, "backend": backend, "seed": seed,
                 "background": list(background), "train": names, "splats": len(arrays["means"]),
                 "history": history, "seconds": round(time.perf_counter() - start, 2),
-                "scene_hash": scene_hash(scene_path)}
+                "scene_hash": scene_hash(scene_path), "initialization": "capture_geometry"}
     save_json(output / "training.json", metadata)
     return metadata

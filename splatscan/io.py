@@ -27,7 +27,7 @@ def save_json(path, value):
 
 def make_directory(path):
     path = Path(path)
-    if path.exists() and any(path.iterdir()):
+    if path.exists() and (not path.is_dir() or any(path.iterdir())):
         raise ValueError(f"{path} already contains files. Choose a fresh output directory.")
     path.mkdir(parents=True, exist_ok=True)
     return path
@@ -52,6 +52,7 @@ def stage_frames(sources, directory, holdout_every, max_side):
     directory.mkdir()
     frames = []
     expected_size = None
+    seen = set()
     for index, path in enumerate(sources, 1):
         with Image.open(path) as source:
             image = ImageOps.exif_transpose(source).convert("RGB")
@@ -61,13 +62,18 @@ def stage_frames(sources, directory, holdout_every, max_side):
             expected_size = image.size
         if image.size != expected_size:
             raise ValueError("Use one phone lens and a consistent capture orientation and resolution.")
+        if holdout_every is None:
+            fingerprint = hashlib.sha256(image.tobytes()).digest()
+            if fingerprint in seen:
+                raise ValueError(f"{path.name} repeats an earlier photo. Use distinct camera views.")
+            seen.add(fingerprint)
         name = f"{index:05d}.png"
         image.save(directory / name)
         frames.append({
             "name": name,
             "source": path.name,
             "original_size": list(original_size),
-            "split": "test" if index % holdout_every == 0 else "train",
+            "split": "test" if holdout_every and index % holdout_every == 0 else "train",
         })
     return frames
 
