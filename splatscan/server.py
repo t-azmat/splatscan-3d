@@ -1,3 +1,4 @@
+import json
 import webbrowser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -6,7 +7,11 @@ from urllib.parse import unquote, urlsplit
 
 def serve(bundle, port, open_browser=False):
     bundle = bundle.resolve()
-    for filename in ("model.ply", "scene.json", "sparse.ply", "report.json"):
+    if not (bundle / "scene.json").is_file():
+        raise ValueError(f"Viewer bundle is missing scene.json: {bundle}")
+    scene = json.loads((bundle / "scene.json").read_text(encoding="utf-8-sig"))
+    filenames = ("model.ply",) if scene.get("method") == "anysplat" else ("model.ply", "sparse.ply", "report.json")
+    for filename in filenames:
         if not (bundle / filename).is_file():
             raise ValueError(f"Viewer bundle is missing {filename}: {bundle}")
     viewer = Path(__file__).resolve().parent.parent / "viewer"

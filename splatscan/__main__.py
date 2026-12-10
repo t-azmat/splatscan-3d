@@ -45,6 +45,18 @@ def parse_args():
     sfm.add_argument("--label", default="Phone capture")
     sfm.add_argument("--focal-px", type=float, help="Optional focal estimate at original image width")
 
+    few = commands.add_parser("few-view", help="Reconstruct from 4 or 5 photos with pretrained AnySplat")
+    few.add_argument("images", type=Path)
+    few.add_argument("output", type=Path)
+    few.add_argument("--anysplat", type=Path, default=Path(".cache/anysplat"),
+                     help="Local checkout of the AnySplat source")
+    few.add_argument("--weights", default="lhjiang/anysplat", help="Hugging Face model ID or local checkpoint folder")
+    few.add_argument("--order", type=Path, help="Original filenames in capture order, one per line")
+    few.add_argument("--masks", type=Path, help="Optional folder of white-on-black object masks")
+    few.add_argument("--label", help="Viewer title (defaults to the image-folder name)")
+    few.add_argument("--max-splats", type=minimum(0), default=180_000,
+                     help="Maximum exported splats (0 keeps all usable splats)")
+
     train = commands.add_parser("train", help="Fit a Gaussian splat model")
     train.add_argument("scene", type=Path)
     train.add_argument("output", type=Path)
@@ -176,6 +188,14 @@ def main():
             result = reconstruct(args.images, args.output, args.order, args.holdout_every, args.max_side,
                                  args.max_features, args.threads, args.label, args.focal_px)
             print(json.dumps(result["sfm"], indent=2))
+        elif args.command == "few-view":
+            from .few_view import reconstruct_few
+            if 0 < args.max_splats < 4:
+                raise ValueError("--max-splats must be 0 or at least 4.")
+            scene = reconstruct_few(args.images, args.output, args.anysplat, args.weights, args.order,
+                                    args.masks, args.label, args.max_splats)
+            print(f"Exported {scene['splats']:,} Gaussians to {args.output / 'model.ply'}")
+            print(f'Open the result with python -m splatscan serve "{args.output}" --open')
         elif args.command == "train":
             fit(args, args.output, args.count)
         elif args.command == "evaluate":

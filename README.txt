@@ -6,6 +6,9 @@ estimates camera poses and a sparse point cloud. A differentiable renderer
 fits 3D Gaussians to the training photos. The browser viewer displays the
 model, sparse points, camera poses, held-out renders, and scaled dimensions.
 
+For a quick scan from four or five photos, use the pretrained AnySplat
+workflow below. The COLMAP training workflow follows later in this file.
+
 OPEN THE INCLUDED DEMO
 ----------------------
 
@@ -25,6 +28,51 @@ for the reference images, renders, and error maps. The dimension reference
 and ground truth were defined by the synthetic scene. The 30/60/100-photo
 comparison on a separate synthetic capture is in demo/benchmark.md.
 The phone experiment requires your own captures and caliper readings.
+
+RECONSTRUCT FROM FOUR OR FIVE PHOTOS
+------------------------------------
+
+1. Keep the object still and photograph it from four different angles
+   around it. Aim to see neighboring faces in adjacent photos. An optional
+   fifth photo from higher up helps cover the top. Keep the whole object
+   near the center because the model uses a square crop. Use one lens and
+   even lighting. Save the JPG or PNG files in captures/object-a/.
+2. Copy this project and those photos to Google Drive under MyDrive/SplatScan.
+   Open splatscan_few_view_colab.ipynb and select an L4, A100, or another
+   CUDA GPU with native bfloat16 support. Run the cells in order. The first
+   run downloads the pretrained checkpoint.
+3. Download gpu-results/object-a-few-view.zip from Drive and extract it.
+   From your local project folder, open the result with the viewer command.
+
+    python -m splatscan serve path/to/extracted-folder --open
+
+AnySplat predicts camera poses and anisotropic 3D Gaussians directly from the
+four or five photos. There is no per-object optimization step in this mode.
+The output contains model.ply for the viewer, gaussians.npz with the
+exported Gaussian parameters, and scene.json with the estimated camera
+poses. Color uses the predicted DC band, which the SplatScan viewer supports.
+The viewer shows the input camera overlay and allows free orbit. Geometry
+outside the photographed views can be incomplete. Calibration and
+held-out metrics are available in the COLMAP workflow below.
+
+On a compatible Linux GPU machine, use a Python 3.10 virtual environment
+for the pinned AnySplat CUDA 12.1 dependencies.
+
+    python3.10 -m venv .venv-few-view
+    .venv-few-view/bin/python -m pip install torch==2.2.0 torchvision==0.17.0 --index-url https://download.pytorch.org/whl/cu121
+    .venv-few-view/bin/python -m pip install -r requirements-few-view.txt
+    git clone https://github.com/Sage-PhysicalAI/AnySplat.git .cache/anysplat
+    git -C .cache/anysplat checkout --detach 5f5e208a7dd57d52e43ea0d553a95eab526e8775
+    .venv-few-view/bin/python -m splatscan few-view captures/object-a runs/object-a/few-view --label "Object A"
+    python -m splatscan serve runs/object-a/few-view --open
+
+If the scene includes unwanted background, pass --masks path/to/masks
+(or set MASKS in the notebook). Supply a PNG mask with the same base name
+as each photo, sized to its EXIF-oriented dimensions with white for the
+object and black for everything else. The model sees the full photos for
+pose estimation. The masks filter the exported splats by projecting their
+centers back onto the input views. Use --max-splats 0 to keep all usable
+splats or a lower cap for more responsive viewing.
 
 SET UP THE PIPELINE
 ------------------
@@ -156,3 +204,4 @@ REFERENCE DOCUMENTATION
 PyCOLMAP       https://colmap.github.io/pycolmap/pycolmap.html
 COLMAP format  https://colmap.github.io/format.html
 gsplat         https://docs.gsplat.studio/main/
+AnySplat       https://github.com/Sage-PhysicalAI/AnySplat

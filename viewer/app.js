@@ -180,14 +180,16 @@ function drawOverlay(ctx, camera, poses, measurement, radius, showCameras, showD
   }
 }
 
-function orbit(scene, report, splats, cloud) {
+function orbit(scene, measurements, splats, cloud) {
   const canvas = $("scan-canvas"), overlay = $("scan-overlay");
   const renderer = new Renderer(canvas), ctx = overlay.getContext("2d");
   const poses = scene.frames.filter(frame => frame.view).map(cameraFromFrame);
-  const {center, radius} = bounds(cloud, report.measurements);
-  const worldUp = normalize(poses.map(pose => pose.up).reduce(add));
+  const {center, radius} = scene.focus || bounds(cloud || splats, measurements);
+  const averageUp = poses.map(pose => pose.up).reduce(add);
+  const worldUp = normalize(length(averageUp) > .001 ? averageUp : poses[0].up);
   const initial = sub(poses[0].position, center);
-  const radial = normalize(sub(initial, mul(worldUp, dot(initial, worldUp))));
+  const horizontalInitial = sub(initial, mul(worldUp, dot(initial, worldUp)));
+  const radial = normalize(length(horizontalInitial) > .001 ? horizontalInitial : poses[0].right);
   const tangent = normalize(cross(worldUp, radial));
   let yaw, pitch, distance, spin = false, mode = "splat", dirty = true, lastTime = 0;
   let pixelRatio = 1;
@@ -217,7 +219,7 @@ function orbit(scene, report, splats, cloud) {
     const camera = {eye: add(center, mul(backward, distance)), forward, right, up, width, height,
       focal: Math.min(height, width) * 1.15};
     renderer.draw(mode === "splat" ? splats : cloud, camera, mode === "point");
-    drawOverlay(ctx, camera, poses, report.measurements, radius, cameras.checked, dimensions.checked, pixelRatio);
+    drawOverlay(ctx, camera, poses, measurements, radius, cameras.checked, dimensions.checked, pixelRatio);
     dirty = false;
   }
   function tick(time) {
@@ -276,7 +278,7 @@ function orbit(scene, report, splats, cloud) {
   });
   cameras.addEventListener("change", () => { if (cameras.checked) zoomForCameras(); else reset(); });
   dimensions.addEventListener("change", () => { dirty = true; });
-  for (const name of ["splat", "point"]) {
+  for (const name of cloud ? ["splat", "point"] : []) {
     $(name + "-mode").addEventListener("click", () => {
       mode = name; dirty = true;
       $("splat-mode").setAttribute("aria-pressed", name === "splat");
@@ -285,9 +287,10 @@ function orbit(scene, report, splats, cloud) {
   }
 }
 
-async function load() {
-  const [scene, report] = await Promise.all([resource("scene.json"), resource("report.json")]);
-  $("subject").textContent = scene.label;
+async function showEvaluatedScan(scene) {
+  const [report, splat, sparse] = await Promise.all([
+    resource("report.json"), resource("model.ply", "arrayBuffer"), resource("sparse.ply", "arrayBuffer"),
+  ]);
   $("capture-summary").textContent = `${scene.sfm.images} input views · ${report.training_images} used for training · ${report.test_images} evaluated`;
   const sfm = report.sfm, mean = report.means;
   stats("sfm-stats", [
@@ -303,8 +306,38 @@ async function load() {
   ]);
   comparison(report);
   measurementTable(report.measurements);
-  const [splat, sparse] = await Promise.all([resource("model.ply", "arrayBuffer"), resource("sparse.ply", "arrayBuffer")]);
-  orbit(scene, report, readPly(splat, true), readPly(sparse, false));
+  orbit(scene, report.measurements, readPly(splat, true), readPly(sparse, false));
+}
+
+async function showFewViewScan(scene) {
+  $("capture-summary").textContent = `${scene.frames.length} input photos · Pretrained reconstruction`;
+  $("capture-section-title").textContent = "Capture";
+  $("model-section-title").textContent = "Gaussian splatting";
+  $("method-label").textContent = "Sparse-view 3D Gaussian splatting";
+  $("report-link").textContent = "Scene data ↗";
+  $("report-link").setAttribute("aria-label", "Download scene metadata");
+  $("report-link").href = "scan/scene.json";
+  for (const id of ["result-tabs", "point-mode", "sparse-link", "dimension-overlay"]) $(id).hidden = true;
+  $("viewer").removeAttribute("role");
+  $("viewer").removeAttribute("aria-labelledby");
+  stats("sfm-stats", [
+    ["Input photos", integer(scene.frames.length)],
+    ["Camera poses", integer(scene.frames.filter(frame => frame.view).length)],
+    ["Object masks", scene.masked ? "Applied" : "None"],
+  ]);
+  stats("synthesis-stats", [
+    ["Model", "AnySplat"],
+    ["Exported Gaussians", integer(scene.splats)],
+    ["Image resolution", `${scene.width} × ${scene.height} px`],
+  ]);
+  orbit(scene, null, readPly(await resource("model.ply", "arrayBuffer"), true), null);
+}
+
+async function load() {
+  const scene = await resource("scene.json");
+  $("subject").textContent = scene.label;
+  if (scene.method === "anysplat") await showFewViewScan(scene);
+  else await showEvaluatedScan(scene);
   $("viewer-status").hidden = true;
 }
 

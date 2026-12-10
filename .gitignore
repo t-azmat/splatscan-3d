@@ -1,4 +1,5 @@
 .venv/
+.venv-few-view/
 .runtime/
 .downloads/
 .cache/

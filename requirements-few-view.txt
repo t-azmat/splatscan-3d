@@ -1,0 +1,22 @@
+# Linux x86-64 / Python 3.10. Install torch==2.2.0 and torchvision==0.17.0
+# from the CUDA 12.1 PyTorch index before installing these requirements.
+numpy==1.26.4
+scipy>=1.11,<2
+Pillow>=10,<13
+safetensors>=0.4,<1
+opencv-python-headless>=4.10,<4.12
+colorspacious
+dacite
+e3nn
+einops>=0.8,<1
+huggingface_hub==0.34.4
+imageio
+jaxtyping
+lightning>=2.2,<2.6
+matplotlib
+omegaconf
+scikit-video
+tqdm
+xformers==0.0.24
+torch-scatter @ https://data.pyg.org/whl/torch-2.2.0%2Bcu121/torch_scatter-2.1.2%2Bpt22cu121-cp310-cp310-linux_x86_64.whl
+gsplat @ https://github.com/nerfstudio-project/gsplat/releases/download/v1.4.0/gsplat-1.4.0%2Bpt22cu121-cp310-cp310-linux_x86_64.whl

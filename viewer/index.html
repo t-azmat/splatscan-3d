@@ -10,14 +10,14 @@
 <body>
   <header class="topbar">
     <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span>SplatScan<span class="studio"> / Studio</span></span></div>
-    <a class="report-link" href="scan/report.md" download>Download report <span aria-hidden="true">↗</span></a>
+    <a id="report-link" class="report-link" href="scan/report.md" download>Download report <span aria-hidden="true">↗</span></a>
   </header>
   <main>
     <header class="scene-heading">
       <div><p class="eyebrow">3D reconstruction</p><h1 id="subject">Loading scan…</h1></div>
       <div id="capture-summary" class="capture-summary"></div>
     </header>
-    <nav class="tabs" role="tablist" aria-label="Scan results">
+    <nav id="result-tabs" class="tabs" role="tablist" aria-label="Scan results">
       <button type="button" role="tab" id="tab-viewer" aria-controls="viewer" aria-selected="true">3D viewer</button>
       <button type="button" role="tab" id="tab-views" aria-controls="views" aria-selected="false">Held-out views</button>
       <button type="button" role="tab" id="tab-measure" aria-controls="measure" aria-selected="false">Measurements</button>
@@ -41,19 +41,19 @@
       </div>
       <aside class="sidebar">
         <section class="side-section">
-          <h2>Structure from motion</h2>
+          <h2 id="capture-section-title">Structure from motion</h2>
           <dl id="sfm-stats" class="stats"></dl>
         </section>
         <section class="side-section">
-          <h2>View synthesis</h2>
+          <h2 id="model-section-title">View synthesis</h2>
           <dl id="synthesis-stats" class="stats"></dl>
         </section>
         <section class="side-section layer-settings">
           <h2>Overlays</h2>
           <label><input type="checkbox" id="show-cameras"> Camera poses</label>
-          <label><input type="checkbox" id="show-dimensions"> Dimension lines</label>
+          <label id="dimension-overlay"><input type="checkbox" id="show-dimensions"> Dimension lines</label>
         </section>
-        <div class="links"><a href="scan/model.ply" download>Download splats <span aria-hidden="true">↗</span></a><a href="scan/sparse.ply" download>Download sparse cloud <span aria-hidden="true">↗</span></a></div>
+        <div class="links"><a href="scan/model.ply" download>Download splats <span aria-hidden="true">↗</span></a><a id="sparse-link" href="scan/sparse.ply" download>Download sparse cloud <span aria-hidden="true">↗</span></a></div>
       </aside>
     </section>
     <section id="views" class="data-panel" role="tabpanel" aria-labelledby="tab-views" hidden>
@@ -73,7 +73,7 @@
       <div id="measurements"></div>
     </section>
   </main>
-  <footer><span>SplatScan</span><span>Structure from motion and 3D Gaussian splatting</span></footer>
+  <footer><span>SplatScan</span><span id="method-label">Structure from motion and 3D Gaussian splatting</span></footer>
   <script type="module" src="app.js"></script>
 </body>
 </html>
