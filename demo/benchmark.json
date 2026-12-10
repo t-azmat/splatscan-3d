@@ -1,0 +1,29 @@
+[
+  {
+    "training_images": 30,
+    "test_images": 15,
+    "splats": 1600,
+    "training_seconds": 92.47,
+    "psnr": 28.12978255159923,
+    "ssim": 0.9187393228212992,
+    "lpips": 0.07278403515617053
+  },
+  {
+    "training_images": 60,
+    "test_images": 15,
+    "splats": 1600,
+    "training_seconds": 93.94,
+    "psnr": 28.06573092727242,
+    "ssim": 0.9160863757133484,
+    "lpips": 0.07474821880459785
+  },
+  {
+    "training_images": 100,
+    "test_images": 15,
+    "splats": 1600,
+    "training_seconds": 90.04,
+    "psnr": 28.104044801698123,
+    "ssim": 0.9179091493288676,
+    "lpips": 0.0742205115656058
+  }
+]

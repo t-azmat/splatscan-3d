@@ -1,0 +1,9 @@
+.venv/
+.runtime/
+.downloads/
+.cache/
+__pycache__/
+*.py[cod]
+runs/
+captures/
+/SplatScan_3D_Project_Proposal.pdf

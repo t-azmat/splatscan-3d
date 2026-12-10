@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f3ee">
+  <title>SplatScan Studio</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span>SplatScan<span class="studio"> / Studio</span></span></div>
+    <a class="report-link" href="scan/report.md" download>Download report <span aria-hidden="true">↗</span></a>
+  </header>
+  <main>
+    <header class="scene-heading">
+      <div><p class="eyebrow">3D reconstruction</p><h1 id="subject">Loading scan…</h1></div>
+      <div id="capture-summary" class="capture-summary"></div>
+    </header>
+    <nav class="tabs" role="tablist" aria-label="Scan results">
+      <button type="button" role="tab" id="tab-viewer" aria-controls="viewer" aria-selected="true">3D viewer</button>
+      <button type="button" role="tab" id="tab-views" aria-controls="views" aria-selected="false">Held-out views</button>
+      <button type="button" role="tab" id="tab-measure" aria-controls="measure" aria-selected="false">Measurements</button>
+    </nav>
+    <section id="viewer" class="viewer-layout" role="tabpanel" aria-labelledby="tab-viewer">
+      <div class="viewport">
+        <canvas id="scan-canvas" tabindex="0" aria-label="Interactive 3D orbit. Use the arrow keys to rotate and plus or minus to zoom."></canvas>
+        <canvas id="scan-overlay" aria-hidden="true"></canvas>
+        <div class="viewport-top">
+          <div class="segmented" aria-label="Render mode">
+            <button type="button" id="splat-mode" aria-pressed="true">Gaussian splats</button>
+            <button type="button" id="point-mode" aria-pressed="false">Sparse points</button>
+          </div>
+          <button type="button" id="reset" class="dark-button">Reset view <span aria-hidden="true">↺</span></button>
+        </div>
+        <div class="viewport-bottom">
+          <p>Drag to orbit <span>·</span> Scroll to zoom</p>
+          <button type="button" id="spin" class="dark-button" aria-pressed="false">Auto orbit <span aria-hidden="true">↻</span></button>
+        </div>
+        <p id="viewer-status" role="status">Loading reconstruction…</p>
+      </div>
+      <aside class="sidebar">
+        <section class="side-section">
+          <h2>Structure from motion</h2>
+          <dl id="sfm-stats" class="stats"></dl>
+        </section>
+        <section class="side-section">
+          <h2>View synthesis</h2>
+          <dl id="synthesis-stats" class="stats"></dl>
+        </section>
+        <section class="side-section layer-settings">
+          <h2>Overlays</h2>
+          <label><input type="checkbox" id="show-cameras"> Camera poses</label>
+          <label><input type="checkbox" id="show-dimensions"> Dimension lines</label>
+        </section>
+        <div class="links"><a href="scan/model.ply" download>Download splats <span aria-hidden="true">↗</span></a><a href="scan/sparse.ply" download>Download sparse cloud <span aria-hidden="true">↗</span></a></div>
+      </aside>
+    </section>
+    <section id="views" class="data-panel" role="tabpanel" aria-labelledby="tab-views" hidden>
+      <div class="panel-heading">
+        <div><h2>Held-out comparisons</h2><p id="views-info"></p></div>
+        <div class="comparison-controls">
+          <label><input type="checkbox" id="failure-filter"> Review lowest scores</label>
+          <select id="view-select" aria-label="Held-out image"></select>
+        </div>
+      </div>
+      <div id="comparison" class="comparisons"></div>
+      <div id="view-score" class="view-score"></div>
+      <p id="view-note"></p>
+    </section>
+    <section id="measure" class="data-panel" role="tabpanel" aria-labelledby="tab-measure" hidden>
+      <div class="panel-heading"><div><h2>Scale and dimensions</h2><p id="measure-info"></p></div></div>
+      <div id="measurements"></div>
+    </section>
+  </main>
+  <footer><span>SplatScan</span><span>Structure from motion and 3D Gaussian splatting</span></footer>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

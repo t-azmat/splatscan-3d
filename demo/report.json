@@ -1,0 +1,189 @@
+{
+  "label": "Synthetic calibration box",
+  "sfm": {
+    "images": 40,
+    "registered": 40,
+    "training_registered": 35,
+    "heldout_localized": 5,
+    "heldout_total": 5,
+    "points": 2947,
+    "mean_reprojection_px": 0.42856937307744897,
+    "registered_pct": 100.0
+  },
+  "training_images": 35,
+  "test_images": 5,
+  "splats": 1600,
+  "iterations": 550,
+  "training_seconds": 97.76,
+  "training_backend": "torch",
+  "width": 168,
+  "height": 168,
+  "lpips_net": "squeeze",
+  "scene_hash": "4242485a76d0e3aac2a578d8a946bcbf0b8bc542285e103196f2dd2ee3126409",
+  "means": {
+    "psnr": 27.091317775228806,
+    "ssim": 0.9041666030883789,
+    "lpips": 0.0849851444363594
+  },
+  "views": [
+    {
+      "image": "orbit_008.png",
+      "psnr": 28.3469635227879,
+      "ssim": 0.9196013808250427,
+      "lpips": 0.07373964786529541,
+      "note": "",
+      "reference": "views/00008-reference.png",
+      "render": "views/00008-render.png",
+      "error": "views/00008-error.png"
+    },
+    {
+      "image": "orbit_016.png",
+      "psnr": 27.830701346091985,
+      "ssim": 0.9125034809112549,
+      "lpips": 0.07460762560367584,
+      "note": "The render softens the circle and face markings. The error map also shows a bright trace along the right edge.",
+      "reference": "views/00016-reference.png",
+      "render": "views/00016-render.png",
+      "error": "views/00016-error.png"
+    },
+    {
+      "image": "orbit_024.png",
+      "psnr": 25.375908848894063,
+      "ssim": 0.8866711854934692,
+      "lpips": 0.10329436510801315,
+      "note": "The printed front label loses fine lettering. Errors concentrate on the label and the top-to-side edges.",
+      "reference": "views/00024-reference.png",
+      "render": "views/00024-render.png",
+      "error": "views/00024-error.png"
+    },
+    {
+      "image": "orbit_032.png",
+      "psnr": 28.145705439346997,
+      "ssim": 0.9116886854171753,
+      "lpips": 0.08166909962892532,
+      "note": "",
+      "reference": "views/00032-reference.png",
+      "render": "views/00032-render.png",
+      "error": "views/00032-error.png"
+    },
+    {
+      "image": "orbit_040.png",
+      "psnr": 25.757309719023077,
+      "ssim": 0.8903682827949524,
+      "lpips": 0.0916149839758873,
+      "note": "The calibration label and fine surface grain blur together. The outline remains visible, with residuals along the top rim.",
+      "reference": "views/00040-reference.png",
+      "render": "views/00040-render.png",
+      "error": "views/00040-error.png"
+    }
+  ],
+  "failures": [
+    "orbit_024.png",
+    "orbit_040.png",
+    "orbit_016.png"
+  ],
+  "measurements": {
+    "millimeters_per_unit": 76.95885229190505,
+    "dimensions": {
+      "length": {
+        "estimated_mm": 136.05407521375287,
+        "ground_truth_mm": 136.0,
+        "absolute_error_mm": 0.05407521375286706,
+        "relative_error_pct": 0.039761186582990486,
+        "endpoints": [
+          [
+            0.9252981619133787,
+            0.9959662406907114,
+            0.6494417211351198
+          ],
+          [
+            -0.8303400957037065,
+            0.9728263014354824,
+            0.8558424869952087
+          ]
+        ]
+      },
+      "width": {
+        "estimated_mm": 99.82627101972774,
+        "ground_truth_mm": 100.0,
+        "absolute_error_mm": 0.17372898027225858,
+        "relative_error_pct": 0.17372898027225858,
+        "endpoints": [
+          [
+            -0.9801917729067053,
+            1.1065407611705314,
+            -0.4262419348463804
+          ],
+          [
+            -0.8292626916913398,
+            0.9729743656258659,
+            0.8551432809433468
+          ]
+        ]
+      },
+      "height": {
+        "estimated_mm": 85.87306478923975,
+        "ground_truth_mm": 86.0,
+        "absolute_error_mm": 0.1269352107602515,
+        "relative_error_pct": 0.1475990822793622,
+        "endpoints": [
+          [
+            -0.40499603831663283,
+            1.7918213289572729,
+            0.8898960038674354
+          ],
+          [
+            -0.40417492787296083,
+            0.6819730935068915,
+            0.7745062327878622
+          ]
+        ]
+      }
+    },
+    "landmark_quality": {
+      "ref_a": {
+        "views_used": 14,
+        "views_available": 14,
+        "mean_reprojection_px": 0.11208590683824397
+      },
+      "ref_b": {
+        "views_used": 14,
+        "views_available": 14,
+        "mean_reprojection_px": 0.16447803608179648
+      },
+      "length_a": {
+        "views_used": 14,
+        "views_available": 14,
+        "mean_reprojection_px": 0.13521332630020194
+      },
+      "length_b": {
+        "views_used": 14,
+        "views_available": 14,
+        "mean_reprojection_px": 0.2045507411143335
+      },
+      "width_a": {
+        "views_used": 13,
+        "views_available": 13,
+        "mean_reprojection_px": 0.22837427998771512
+      },
+      "width_b": {
+        "views_used": 13,
+        "views_available": 13,
+        "mean_reprojection_px": 0.22495805040203776
+      },
+      "height_a": {
+        "views_used": 14,
+        "views_available": 14,
+        "mean_reprojection_px": 0.19902884997561993
+      },
+      "height_b": {
+        "views_used": 14,
+        "views_available": 14,
+        "mean_reprojection_px": 0.18597077977071294
+      }
+    },
+    "mean_absolute_error_mm": 0.11824646826179237,
+    "mean_relative_error_pct": 0.12036308304487042
+  },
+  "unlocalized": []
+}

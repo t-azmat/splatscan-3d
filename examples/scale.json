@@ -1,0 +1,18 @@
+{
+  "reference": {"points": ["ruler_zero", "ruler_50"], "distance_mm": 50},
+  "dimensions": {
+    "length": {"points": ["length_a", "length_b"], "caliper_mm": 82.4},
+    "width": {"points": ["width_a", "width_b"], "caliper_mm": 51.2},
+    "height": {"points": ["height_a", "height_b"], "caliper_mm": 37.6}
+  },
+  "observations": {
+    "ruler_zero": {"IMG_001.jpg": [1101.5, 2200.5], "IMG_003.jpg": [1000.5, 2300.5]},
+    "ruler_50": {"IMG_001.jpg": [1420.5, 2208.5], "IMG_003.jpg": [1310.5, 2311.5]},
+    "length_a": {"IMG_001.jpg": [1200.5, 1800.5], "IMG_003.jpg": [1120.5, 1890.5]},
+    "length_b": {"IMG_001.jpg": [1700.5, 1810.5], "IMG_003.jpg": [1590.5, 1900.5]},
+    "width_a": {"IMG_009.jpg": [1230.5, 1830.5], "IMG_011.jpg": [1190.5, 1820.5]},
+    "width_b": {"IMG_009.jpg": [1550.5, 1880.5], "IMG_011.jpg": [1430.5, 1870.5]},
+    "height_a": {"IMG_013.jpg": [1550.5, 1990.5], "IMG_014.jpg": [1520.5, 1970.5]},
+    "height_b": {"IMG_013.jpg": [1550.5, 1760.5], "IMG_014.jpg": [1520.5, 1730.5]}
+  }
+}

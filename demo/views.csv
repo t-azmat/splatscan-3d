@@ -1,0 +1,6 @@
+image,psnr,ssim,lpips,note,reference,render,error
+orbit_008.png,28.3469635227879,0.9196013808250427,0.07373964786529541,,views/00008-reference.png,views/00008-render.png,views/00008-error.png
+orbit_016.png,27.830701346091985,0.9125034809112549,0.07460762560367584,The render softens the circle and face markings. The error map also shows a bright trace along the right edge.,views/00016-reference.png,views/00016-render.png,views/00016-error.png
+orbit_024.png,25.375908848894063,0.8866711854934692,0.10329436510801315,The printed front label loses fine lettering. Errors concentrate on the label and the top-to-side edges.,views/00024-reference.png,views/00024-render.png,views/00024-error.png
+orbit_032.png,28.145705439346997,0.9116886854171753,0.08166909962892532,,views/00032-reference.png,views/00032-render.png,views/00032-error.png
+orbit_040.png,25.757309719023077,0.8903682827949524,0.0916149839758873,"The calibration label and fine surface grain blur together. The outline remains visible, with residuals along the top rim.",views/00040-reference.png,views/00040-render.png,views/00040-error.png

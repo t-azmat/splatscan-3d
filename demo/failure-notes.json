@@ -1,0 +1,5 @@
+{
+  "orbit_016.png": "The render softens the circle and face markings. The error map also shows a bright trace along the right edge.",
+  "orbit_024.png": "The printed front label loses fine lettering. Errors concentrate on the label and the top-to-side edges.",
+  "orbit_040.png": "The calibration label and fine surface grain blur together. The outline remains visible, with residuals along the top rim."
+}
