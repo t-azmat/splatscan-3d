@@ -10,6 +10,11 @@
   font-family: "Segoe UI", Arial, sans-serif;
 }
 * { box-sizing: border-box; }
+#coverage-note { font-size: 12px; line-height: 1.4; color: var(--muted); margin: 10px 0; }
+@media (max-width: 530px) {
+  .viewport .viewport-top { flex-wrap: wrap; }
+  .viewport .segmented button { padding: 6px 5px; font-size: 11px; }
+}
 body { margin: 0; color: var(--ink); background: var(--paper); }
 [hidden] { display: none !important; }
 button, select, input { font: inherit; }

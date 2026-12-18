@@ -16,7 +16,7 @@ def minimum(limit):
 def training_options(parser):
     parser.add_argument("--iterations", type=minimum(1), default=7000)
     parser.add_argument("--max-side", type=minimum(32), help="Maximum image edge (gsplat: 800 px, Torch: 168 px)")
-    parser.add_argument("--backend", choices=["gsplat", "torch"], default="gsplat")
+    parser.add_argument("--backend", choices=["gsplat", "torch", "sparse"], default="gsplat")
     parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     parser.add_argument("--max-points", type=minimum(4), help="Cap the number of initial SfM points")
     parser.add_argument("--seed", type=minimum(0), default=42)
@@ -45,6 +45,32 @@ def parse_args():
     sfm.add_argument("--label", default="Phone capture")
     sfm.add_argument("--focal-px", type=float, help="Optional focal estimate at original image width")
 
+    video = commands.add_parser("video", help="Sample, reconstruct, train and evaluate a single object video")
+    video.add_argument("input", type=Path)
+    video.add_argument("output", type=Path)
+    video.add_argument("--label", help="Object or capture name")
+    video.add_argument("--frames", type=minimum(8), default=80, help="Maximum distinct frames to keep")
+    video.add_argument("--holdout-every", type=minimum(2), default=6)
+    video.add_argument("--focal-px", type=float, help="Fix focal length in original pixels if known")
+    video.add_argument("--threads", type=minimum(1), default=4)
+    video.add_argument("--lpips", choices=["squeeze", "alex", "vgg", "off"], default="squeeze")
+    video.add_argument("--open", action="store_true", help="Open the local viewer when finished")
+    video.add_argument("--crop", action="store_true", help="Select the object in three views for a separate PLY")
+    video.add_argument("--no-mesh", action="store_true", help="Skip automatic masking and meshing")
+    video.add_argument("--scale", type=Path, help="Reference and caliper annotations for dimensions")
+    video.add_argument("--densify-to", type=minimum(4), default=10000, help="Sparse CPU refinement budget")
+    surface = commands.add_parser("mesh", help="Mesh an existing evaluated video scan")
+    surface.add_argument("output", type=Path, help="Scan directory containing scene, model and bundle")
+    surface.add_argument("--open", action="store_true")
+    for cmd in (video, surface):
+        cmd.add_argument("--shape", choices=["general","box"], default="general")
+        cmd.add_argument("--mask-views", type=minimum(4), default=24)
+        cmd.add_argument("--mask-device", choices=["auto","cpu","cuda"], default="auto")
+        cmd.add_argument("--resolution", type=int, choices=[80, 96, 128, 160, 192], default=128)
+        cmd.add_argument("--texture-size", type=int, choices=[512, 1024, 2048], default=1024)
+    training_options(video)
+    video.set_defaults(backend="sparse", iterations=1500, background=None)
+
     few = commands.add_parser("few-view", help="Train 3D Gaussians from scratch on 4 or 5 photos")
     few.add_argument("images", type=Path)
     few.add_argument("output", type=Path)
@@ -71,7 +97,7 @@ def parse_args():
     evaluate.add_argument("scene", type=Path)
     evaluate.add_argument("model", type=Path)
     evaluate.add_argument("output", type=Path)
-    evaluate.add_argument("--backend", choices=["gsplat", "torch"])
+    evaluate.add_argument("--backend", choices=["gsplat", "torch", "sparse"])
     evaluate.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     evaluation_options(evaluate)
 
@@ -105,7 +131,50 @@ def parse_args():
 
 
 def render_size(args):
-    return args.max_side or (800 if args.backend == "gsplat" else 168)
+    if args.command == "video" and args.backend == "sparse":
+        return args.max_side or 320
+    return args.max_side or {"gsplat": 800, "torch": 168, "sparse": 192}[args.backend]
+
+
+def video_scan(args):
+    from .gaussian import resolve_device
+    from .video import fit_video, map_video, sample
+
+    if args.focal_px is not None and not 0 < args.focal_px < float("inf"):
+        raise ValueError("--focal-px needs a positive finite value.")
+    resolve_device(args.device, args.backend)
+    background = training_background(args) if args.background is not None else None
+    cap = args.max_points or (1800 if args.backend == "torch" else 7000)
+    print(f"Selecting keyframes from {args.input.name}", flush=True)
+    dataset = sample(args.input, args.output, args.label or args.input.stem, args.frames, args.holdout_every)
+    print(f"Mapping {len(dataset['frames'])} frames", flush=True)
+    scene = map_video(args.output, dataset, args.focal_px, args.threads)
+    print(json.dumps(scene["sfm"], indent=2))
+    result = fit_video(args.output, args.iterations, render_size(args), args.backend, args.device,
+                       cap, args.lpips, background, args.seed, args.densify_to, args.scale)
+    print(json.dumps(result["means"], indent=2))
+    if args.crop:
+        from .crop import export_object
+        export_object(args.output)
+    if not args.no_mesh:
+        surface_scan(args)
+    if result["sfm"]["registered_pct"] < 90:
+        print("Partial scan. Check the missing views and consider a slower orbit with more overlap.")
+    print(f"Weights saved to {args.output / 'model' / 'gaussians.npz'}")
+    print(f'View with python -m splatscan serve "{args.output / "bundle"}" --open')
+    if args.open:
+        from .server import serve
+        serve(args.output / "bundle", 0, True)
+
+
+def surface_scan(args):
+    from .mesh import build_mesh
+    metrics = build_mesh(args.output, args.shape, args.mask_views, args.mask_device,
+                         args.resolution, args.texture_size, getattr(args, "crop", False))
+    print(json.dumps({k: v for k, v in metrics.items() if k != "views"}, indent=2))
+    if args.command == "mesh" and args.open:
+        from .server import serve
+        serve(args.output / "bundle", 0, True)
 
 
 def training_background(args):
@@ -218,6 +287,10 @@ def main():
             result = reconstruct(args.images, args.output, args.order, args.holdout_every, args.max_side,
                                  args.max_features, args.threads, args.label, args.focal_px)
             print(json.dumps(result["sfm"], indent=2))
+        elif args.command == "video":
+            video_scan(args)
+        elif args.command == "mesh":
+            surface_scan(args)
         elif args.command == "few-view":
             few_view(args)
         elif args.command == "board":

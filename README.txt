@@ -1,6 +1,116 @@
 SPLATSCAN 3D
 =============
 
+SCAN A VIDEO
+------------
+
+On this PC double-click "Scan a video.cmd" and choose a local video.
+The launcher trains and evaluates a new 3D Gaussian model, segments
+the centered object using SAM 2.1 Tiny, and creates a textured mesh.
+The WebGL viewer opens when processing finishes. Leave the console
+open while viewing. Ctrl+C stops it.
+
+To inspect the improved example, double-click "View standing box.cmd".
+Switch between Mesh, Object (foreground splats), Scene and Points.
+GLB stores geometry and texture in one file. Extract the entire OBJ
+zip before importing object.obj so the material and PNG stay with it.
+
+    python scan_video.py "C:\Videos\my object.mp4"
+    python scan_video.py "C:\Videos\packaging.mp4" --shape box
+    python scan_video.py "C:\Videos\my object.mp4" --no-open --lpips off
+
+General mode combines silhouettes and local depth triangles from
+tracked training landmarks. It closes gaps and can smooth away narrow
+features or concavities. Box mode fits a rectangular solid from the same
+evidence. Use it only for rigid rectangular objects. The hanging tab on
+the standing package is omitted. The camera saw just a 42-degree arc.
+The unseen back and sides are estimates, filled with a representative
+foreground color. Texture coverage counts occupied UV pixels, so it is
+not an estimate of geometric accuracy.
+
+Keep a single subject near the middle of the video. Review the files in
+masks/ if an export looks wrong. The first run on another computer needs
+Internet access for facebook/sam2.1-hiera-tiny and LPIPS. On this machine
+the weights are cached. The pipeline processes the video locally.
+Use --no-mesh to skip SAM and meshing, or --crop to select three manual
+rectangles for the Gaussian subset. Manual rectangles do not affect the
+mesh. Run the mesh command below to rebuild an evaluated scan. This
+replaces the object subset, mesh and viewer exports in that run.
+
+    python -m splatscan mesh runs/my-scan --mask-views 32 --resolution 160 --open
+
+After installing requirements-colab.txt on a compatible CUDA system,
+use this command for a longer GPU run with gsplat refinement.
+
+    python -m splatscan video clip.mp4 runs/gpu-scan --backend gsplat --frames 120 --iterations 7000 --max-side 800 --mask-views 40
+
+The --no-open example runs without any UI or LPIPS downloads. Each run
+writes to a fresh timestamped directory under runs/new. The launcher
+also checks the workspace's .runtime and .cache/torch directories.
+After installing requirements.txt in a fresh environment, you can also
+use a specific output path from the command line.
+
+    python -m splatscan video clip.mp4 runs/my-scan --frames 48 --iterations 450 --open
+
+Film a stationary, textured object in indirect light. Move the phone
+slowly around it, keep the whole object visible, and use one lens with
+no cuts or zooms. For a full orbit try 60 to 90 frames. Reflections,
+featureless objects, fast motion, or rotating the object against a
+fixed background can break camera tracking. Use the original phone file.
+GLB and OBJ use normalized units with a longest bounding-box edge of one.
+Pass --scale with reference and caliper annotations for meter-scaled
+exports and dimension errors. Gaussian PLY files remain in scene units.
+
+The sampler chooses sharp, distinct images from time windows. Timestamp
+estimates use the decoded frame index and average FPS. Every sixth
+selected frame is reserved for evaluation by default. PyCOLMAP matches
+nearby frames and fits poses using only training views. For sparse
+captures, training-view inverse depths seed extra Gaussians after a
+second-view color check. The sparse CPU backend uses Torch optimization
+and a Numba compositor. The initial run may pause for compilation.
+Defaults are 80 sampling windows, 1,500 steps, 320 pixels on the long
+edge and a budget of 10,000 splats for adaptive CPU splitting. Select
+--iterations 450 --max-side 192 for a quick run. --focal-px fixes a known focal length
+in original pixels. Otherwise the video pipeline estimates it.
+
+SAVED VIDEO SCANS
+-----------------
+
+    python -m splatscan serve runs/standing-hq/bundle --port 0 --open
+    python -m splatscan serve runs/videos/book/front-2/bundle --open
+    python -m splatscan serve runs/videos/box/upright-1/bundle --open
+
+Find the 12 phone runs under runs/videos. The frame labels in
+examples/video-labels.csv were assigned by visual inspection. They group
+clips by object and pose. Each clip gets independent scene weights.
+To rebuild the collection use the original filenames, requirements.txt
+and a fresh directory. The batch uses a fixed approximate 707 px focal
+length for these 464 x 832 clips, 450 training steps, and manually
+marked regions in examples/video-regions.json on 116 x 208 previews.
+Check region alignment if the set of registered views changes.
+
+    python video_dataset.py runs/rebuilt
+    python video_dataset.py runs/videos --verify-only
+    python -m unittest discover -s tests
+
+results.md lists scores, frames.csv indexes the dataset and comparisons.png
+shows held-out references, renders and errors. Each run includes
+
+    frames/ and dataset.json       sampled PNGs, labels, timestamps and split
+    scene/                         training geometry, images and test poses
+    model/gaussians.npz            learned parameters for the full scan
+    model/model.ply                portable full-scene Gaussian splats
+    model/object.npz, object.ply   optional subset inside selected regions
+    evaluation/                    held-out full-scene metrics and images
+    bundle/                        local viewer files including object if cropped
+    masks/                         SAM 2 masks in new video runs
+    mesh/                          GLB, OBJ, texture, object metrics and comparisons
+
+Metrics reflect interpolation within the same video. They cannot assess
+novel objects, unseen sides, crop quality or metric dimensions. The
+object crop can retain background or clip edges. Reopen the full scan
+using the Scene button. Runs and private video data stay local.
+
 SplatScan reconstructs small objects from overlapping phone photos. COLMAP
 estimates camera poses and a sparse point cloud. A differentiable renderer
 fits 3D Gaussians to the training photos. The browser viewer displays the

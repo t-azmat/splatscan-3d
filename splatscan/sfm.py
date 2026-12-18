@@ -80,7 +80,7 @@ def localize_test_views(database_path, reconstruction, frames, camera):
 
 
 def reconstruct(images, output, order=None, holdout_every=8, max_side=1600,
-                max_features=8192, threads=4, label="Phone capture", focal_px=None):
+                max_features=8192, threads=4, label="Phone capture", focal_px=None, video=False):
     sources = source_frames(images, order)
     few_view = holdout_every is None
     if few_view and len(sources) not in (4, 5):
@@ -100,7 +100,12 @@ def reconstruct(images, output, order=None, holdout_every=8, max_side=1600,
     colmap.extract_features(database, staged, camera_mode=colmap.CameraMode.SINGLE,
                             reader_options=reader, extraction_options=extraction, device=colmap.Device.cpu)
     matching = colmap.FeatureMatchingOptions(num_threads=threads)
-    colmap.match_exhaustive(database, matching_options=matching, device=colmap.Device.cpu)
+    if video:
+        pairs = colmap.SequentialPairingOptions(overlap=7, quadratic_overlap=True)
+        colmap.match_sequential(database, matching_options=matching, pairing_options=pairs,
+                                device=colmap.Device.cpu)
+    else:
+        colmap.match_exhaustive(database, matching_options=matching, device=colmap.Device.cpu)
 
     if focal_px:
         with sqlite3.connect(database) as connection:
@@ -113,6 +118,18 @@ def reconstruct(images, output, order=None, holdout_every=8, max_side=1600,
     train_names = {frame["name"] for frame in frames if frame["split"] == "train"}
     mapping.image_names = sorted(train_names)
     mapping.min_model_size = 3
+    if video:
+        # Short phone sweeps often have small baselines and near-planar faces.
+        mapping.mapper.init_min_num_inliers = 35
+        mapping.mapper.init_min_tri_angle = 5
+        mapping.mapper.abs_pose_min_num_inliers = 18
+        mapping.ba_refine_extra_params = False
+        mapping.ba_refine_focal_length = focal_px is None
+        mapping.mapper.abs_pose_refine_extra_params = False
+        mapping.mapper.abs_pose_refine_focal_length = focal_px is None
+        mapping.ba_global_function_tolerance = 1e-5
+        mapping.ba_local_function_tolerance = 1e-5
+        mapping.max_num_models = 4
     if few_view:
         mapping.mapper.init_min_num_inliers = 30
         mapping.mapper.init_min_tri_angle = 8

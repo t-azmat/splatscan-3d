@@ -6,3 +6,9 @@ pycolmap==4.0.2
 torch>=2.5,<3
 torchvision>=0.20,<1
 lpips==0.1.4
+numba>=0.61,<1
+transformers>=4.57.3,<5
+scikit-image>=0.24,<1
+trimesh>=4.5,<5
+fast-simplification>=0.1.9,<1
+xatlas==0.0.11

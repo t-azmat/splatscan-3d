@@ -28,6 +28,8 @@
         <canvas id="scan-overlay" aria-hidden="true"></canvas>
         <div class="viewport-top">
           <div class="segmented" aria-label="Render mode">
+            <button type="button" id="mesh-mode" aria-pressed="false" hidden>Mesh</button>
+            <button type="button" id="object-mode" aria-pressed="false" hidden>Object</button>
             <button type="button" id="splat-mode" aria-pressed="true">Gaussian splats</button>
             <button type="button" id="point-mode" aria-pressed="false">Sparse points</button>
           </div>
@@ -40,6 +42,16 @@
         <p id="viewer-status" role="status">Loading reconstruction…</p>
       </div>
       <aside class="sidebar">
+        <section class="side-section" id="surface-panel" hidden>
+          <h2>Textured surface</h2>
+          <dl id="surface-stats" class="stats"></dl>
+          <p id="coverage-note"></p>
+          <div class="links">
+            <a href="scan/object.glb" download>Download GLB ↗</a>
+            <a href="scan/object-obj.zip" download>OBJ with texture ↗</a>
+            <a href="scan/metrics.md" download>Object metrics ↗</a>
+          </div>
+        </section>
         <section class="side-section">
           <h2 id="capture-section-title">Structure from motion</h2>
           <dl id="sfm-stats" class="stats"></dl>
@@ -53,7 +65,7 @@
           <label><input type="checkbox" id="show-cameras"> Camera poses</label>
           <label id="dimension-overlay"><input type="checkbox" id="show-dimensions"> Dimension lines</label>
         </section>
-        <div class="links"><a href="scan/model.ply" download>Download splats <span aria-hidden="true">↗</span></a><a id="sparse-link" href="scan/sparse.ply" download>Download sparse cloud <span aria-hidden="true">↗</span></a></div>
+        <div class="links"><a id="object-link" href="scan/object.ply" download hidden>Download object ↗</a><a href="scan/model.ply" download>Download splats <span aria-hidden="true">↗</span></a><a id="sparse-link" href="scan/sparse.ply" download>Download sparse cloud <span aria-hidden="true">↗</span></a></div>
       </aside>
     </section>
     <section id="views" class="data-panel" role="tabpanel" aria-labelledby="tab-views" hidden>

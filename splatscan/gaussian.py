@@ -37,7 +37,7 @@ class Dataset:
     def names(self, split):
         return [name for name, frame in self.frames.items() if frame["split"] == split]
 
-    @lru_cache(maxsize=16)
+    @lru_cache(maxsize=64)
     def image(self, name):
         with Image.open(self.path / "images" / name) as file:
             image = file.convert("RGB").resize((self.width, self.height), Image.Resampling.LANCZOS)
@@ -108,7 +108,8 @@ class Rasterizer:
         camera_points = means @ rotation.T + view[:3, 3]
         order = camera_points[:, 2].detach().argsort()
         x, y, depth = camera_points[order].unbind(-1)
-        z = depth.clamp_min(.001)
+        # Avoid ill-conditioned screen covariances for points behind the camera.
+        z = torch.where(depth > .001, depth, torch.ones_like(depth))
         fx, fy = self.intrinsics[0, 0], self.intrinsics[1, 1]
         mean = torch.stack((fx * x / z + self.intrinsics[0, 2],
                             fy * y / z + self.intrinsics[1, 2]), dim=-1)
@@ -120,6 +121,14 @@ class Rasterizer:
         covariance = transformed @ transformed.transpose(-1, -2)
         a, b, c = covariance[:, 0, 0] + .3, covariance[:, 0, 1], covariance[:, 1, 1] + .3
         determinant = (a * c - b * b).clamp_min(1e-8)
+        if self.backend == "sparse":
+            from .sparse_cpu import Composite
+            conic = torch.stack((c / determinant, -b / determinant, a / determinant), dim=-1)
+            splats = torch.cat((mean, conic, opacities[order, None], colors[order]), dim=-1)
+            with torch.no_grad():
+                radius = 3 * torch.stack((a, c), dim=-1).sqrt()
+                radius[depth <= .001] = 0
+            return Composite.apply(splats, radius, self.background, self.height, self.width)
         with torch.no_grad():
             radius = 3 * torch.stack((a, c), dim=-1).sqrt()
             eligible = ((mean + radius)[None] >= self.origins[:, None]).all(-1)
@@ -158,9 +167,14 @@ def ssim(first, second):
             ((a*a+b*b + .01**2) * ((aa-a*a) + (bb-b*b) + .03**2))).mean()
 
 
-def initialize(path, cap, seed, device):
-    with np.load(Path(path) / "points.npz") as cloud:
+def initialize(path, cap, seed, device, seeds="points.npz", filter_outliers=False):
+    with np.load(Path(path) / seeds) as cloud:
         xyz, rgb = cloud["xyz"], cloud["rgb"]
+    if filter_outliers and len(xyz) >= 32:
+        # Isolated SfM mismatches can acquire enormous scales and cover a whole orbit.
+        spacing = cKDTree(xyz).query(xyz, k=4)[0][:, -1]
+        valid = spacing <= max(1e-5, 6 * np.percentile(spacing, 90))
+        xyz, rgb = xyz[valid], rgb[valid]
     if cap and len(xyz) > cap:
         rng = np.random.default_rng(seed)
         indices = rng.choice(len(xyz), size=cap, replace=False)
@@ -179,18 +193,58 @@ def initialize(path, cap, seed, device):
 
 
 def resolve_device(device, backend):
+    if backend == "sparse":
+        if device == "cuda":
+            raise ValueError("The sparse renderer runs on CPU. Select torch or gsplat for CUDA.")
+        device = "cpu"
     device = ("cuda" if torch.cuda.is_available() else "cpu") if device == "auto" else device
     if device == "cuda" and not torch.cuda.is_available():
         raise ValueError("PyTorch has no CUDA device. Use --device cpu for a small Torch run.")
     if backend == "gsplat" and device != "cuda":
         raise ValueError("gsplat training requires a supported CUDA device. See the Colab notebook.")
     if device == "cpu":
-        torch.set_num_threads(min(4, torch.get_num_threads()))
+        torch.set_num_threads(min(2 if backend == "sparse" else 4, torch.get_num_threads()))
     return torch.device(device)
 
 
+@torch.no_grad()
+def split_splats(params, optimizers, score, limit):
+    """Split high-gradient Gaussians along their major axes, keeping Adam state."""
+    n = len(score)
+    k = min(n // 5, limit - n, int((score > 0).sum()))
+    if k <= 0:
+        return
+    ids = score.topk(k).indices
+    scales = params["scales"][ids]
+    major = scales.argmax(1)
+    axis = F.one_hot(major, 3).to(scales.dtype)
+    basis = quaternion_matrix(params["quats"][ids])
+    offset = (basis @ (axis * scales.exp()).unsqueeze(2)).squeeze(2) * .45
+    for key in KEYS:
+        old = params[key]
+        value = torch.cat((old, old[ids]))
+        if key == "means":
+            value[ids] -= offset
+            value[n:] += offset
+        elif key == "scales":
+            value[ids] -= axis * math.log(1.55)
+            value[n:] = value[ids]
+        elif key == "opacities":
+            value[ids] = torch.logit(.70 * old[ids].sigmoid(), eps=1e-5)
+            value[n:] = value[ids]
+        optimizer = optimizers[key]
+        state = optimizer.state.pop(old, {})
+        for name, tensor in state.items():
+            if torch.is_tensor(tensor) and tensor.shape == old.shape:
+                state[name] = torch.cat((tensor, torch.zeros_like(tensor[ids])))
+                state[name][ids] = 0
+        params[key] = torch.nn.Parameter(value)
+        optimizer.param_groups[0]["params"][0] = params[key]
+        optimizer.state[params[key]] = state
+
+
 def train(scene_path, output, iterations=7000, max_side=800, backend="gsplat", device="auto",
-          cap=None, count=None, seed=42, background=(0, 0, 0)):
+          cap=None, count=None, seed=42, background=(0, 0, 0), interpolate=False, densify_to=None):
     start = time.perf_counter()
     device = resolve_device(device, backend)
     data = Dataset(scene_path, max_side)
@@ -203,7 +257,9 @@ def train(scene_path, output, iterations=7000, max_side=800, backend="gsplat", d
         raise ValueError("Use --max-side 384 or smaller and at most 6000 points with the Torch renderer.")
     output = make_directory(output)
     rng = np.random.default_rng(seed)
-    params = initialize(scene_path, cap or (1800 if backend == "torch" else None), seed, device)
+    seeds = "seeds.npz" if interpolate else "points.npz"
+    params = initialize(scene_path, cap or (1800 if backend == "torch" else None), seed, device, seeds,
+                        filter_outliers=backend == "sparse")
     rasterizer = Rasterizer(backend, data, device, background)
     centers = np.stack([-data.views[n][:3, :3].T @ data.views[n][:3, 3] for n in names])
     scene_scale = max(float(np.linalg.norm(centers - centers.mean(axis=0), axis=1).max()), 1e-4)
@@ -220,8 +276,16 @@ def train(scene_path, output, iterations=7000, max_side=800, backend="gsplat", d
         state = strategy.initialize_state(scene_scale=scene_scale)
 
     history, roll = [], []
+    similarity = ssim
+    if backend == "sparse":
+        from .sparse_cpu import ReferenceSSIM
+        similarity = ReferenceSSIM.apply
     torch.manual_seed(seed)
     name_order = []
+    refine = backend == "sparse" and densify_to and iterations >= 100
+    if refine:
+        score = torch.zeros(len(params["means"]), device=device)
+        splits = {round(iterations * fraction) for fraction in (.20, .32, .44, .56, .68)}
     for step in range(iterations):
         if not name_order:
             name_order = rng.permutation(names).tolist()
@@ -230,14 +294,19 @@ def train(scene_path, output, iterations=7000, max_side=800, backend="gsplat", d
         prediction, info = rasterizer(params, data.views[name].to(device))
         if strategy:
             strategy.step_pre_backward(params, optimizers, state, step, info)
-        loss = .8 * (prediction - reference).abs().mean() + .2 * (1 - ssim(prediction, reference))
+        loss = .8 * (prediction - reference).abs().mean() + .2 * (1 - similarity(prediction, reference))
         loss.backward()
+        if refine:
+            score += params["means"].grad.norm(dim=1)
         if strategy:
             strategy.step_post_backward(params, optimizers, state, step, info, packed=False)
         for optimizer in optimizers.values():
             optimizer.step()
             optimizer.zero_grad(set_to_none=True)
         schedule.step()
+        if refine and step + 1 in splits:
+            split_splats(params, optimizers, score, densify_to)
+            score = torch.zeros(len(params["means"]), device=device)
         roll.append(loss.detach())
         if step == 0 or (step + 1) % max(1, min(250, iterations // 8)) == 0 or step + 1 == iterations:
             mean_loss = float(torch.stack(roll).mean())
@@ -262,5 +331,7 @@ def train(scene_path, output, iterations=7000, max_side=800, backend="gsplat", d
                 "background": list(background), "train": names, "splats": len(arrays["means"]),
                 "history": history, "seconds": round(time.perf_counter() - start, 2),
                 "scene_hash": scene_hash(scene_path), "initialization": "capture_geometry"}
+    if interpolate:
+        metadata["initialization"] = "capture_geometry_with_interpolated_depth"
     save_json(output / "training.json", metadata)
     return metadata

@@ -180,22 +180,47 @@ function drawOverlay(ctx, camera, poses, measurement, radius, showCameras, showD
   }
 }
 
-function orbit(scene, measurements, splats, cloud) {
+function orbit(scene, measurements, splats, cloud, object = null, surface = null) {
   const canvas = $("scan-canvas"), overlay = $("scan-overlay");
   const renderer = new Renderer(canvas), ctx = overlay.getContext("2d");
   const poses = scene.frames.filter(frame => frame.view).map(cameraFromFrame);
-  const {center, radius} = scene.focus || bounds(cloud || splats, measurements);
+  const {center, radius} = scene.focus || bounds(object || cloud || splats, measurements);
+  const video = scene.frames[0].source?.startsWith("frame_");
+  const startPose = poses[video ? Math.floor(poses.length / 2) : 0];
   const averageUp = poses.map(pose => pose.up).reduce(add);
-  const worldUp = normalize(length(averageUp) > .001 ? averageUp : poses[0].up);
-  const initial = sub(poses[0].position, center);
+  const worldUp = video ? startPose.up : normalize(length(averageUp) > .001 ? averageUp : poses[0].up);
+  const initial = sub(startPose.position, center);
   const horizontalInitial = sub(initial, mul(worldUp, dot(initial, worldUp)));
   const radial = normalize(length(horizontalInitial) > .001 ? horizontalInitial : poses[0].right);
   const tangent = normalize(cross(worldUp, radial));
   let yaw, pitch, distance, spin = false, mode = "splat", dirty = true, lastTime = 0;
+  if (object) {
+    mode = "object";
+    $("object-mode").hidden = $("object-link").hidden = false;
+    $("object-mode").setAttribute("aria-pressed", true);
+    $("splat-mode").setAttribute("aria-pressed", false);
+    $("splat-mode").textContent = "Full scene";
+    $("point-mode").textContent = "Points";
+  }
+  if (surface) {
+    renderer.setMesh(surface.buffer, surface.image);
+    mode = "mesh";
+    $("mesh-mode").hidden = false;
+    $("mesh-mode").setAttribute("aria-pressed", true);
+    $("object-mode").setAttribute("aria-pressed", false);
+    $("splat-mode").setAttribute("aria-pressed", false);
+    $("splat-mode").textContent = "Scene";
+    $("point-mode").textContent = "Points";
+  }
   let pixelRatio = 1;
   const cameras = $("show-cameras"), dimensions = $("show-dimensions");
   function reset() {
     yaw = .45; pitch = .35; distance = radius * 3.35;
+    if (video) {
+      yaw = 0;
+      pitch = Math.asin(clamp(dot(normalize(initial), worldUp), -.99, .99));
+      distance = mode === "object" || mode === "mesh" ? radius * 3.25 : length(initial);
+    }
     if (cameras.checked) zoomForCameras();
     dirty = true;
   }
@@ -218,7 +243,8 @@ function orbit(scene, measurements, splats, cloud) {
     const right = normalize(cross(forward, worldUp)), up = cross(right, forward);
     const camera = {eye: add(center, mul(backward, distance)), forward, right, up, width, height,
       focal: Math.min(height, width) * 1.15};
-    renderer.draw(mode === "splat" ? splats : cloud, camera, mode === "point");
+    if (mode === "mesh") renderer.drawMesh(camera);
+    else renderer.draw(mode === "object" ? object : mode === "splat" ? splats : cloud, camera, mode === "point");
     drawOverlay(ctx, camera, poses, measurements, radius, cameras.checked, dimensions.checked, pixelRatio);
     dirty = false;
   }
@@ -278,9 +304,14 @@ function orbit(scene, measurements, splats, cloud) {
   });
   cameras.addEventListener("change", () => { if (cameras.checked) zoomForCameras(); else reset(); });
   dimensions.addEventListener("change", () => { dirty = true; });
-  for (const name of cloud ? ["splat", "point"] : []) {
+  const modes = object ? ["object", "splat", "point"] : cloud ? ["splat", "point"] : [];
+  if (surface) modes.push("mesh");
+  for (const name of modes) {
     $(name + "-mode").addEventListener("click", () => {
       mode = name; dirty = true;
+      $("object-mode").setAttribute("aria-pressed", name === "object");
+      $("mesh-mode").setAttribute("aria-pressed", name === "mesh");
+      if (object || surface) reset();
       $("splat-mode").setAttribute("aria-pressed", name === "splat");
       $("point-mode").setAttribute("aria-pressed", name === "point");
     });
@@ -306,7 +337,30 @@ async function showEvaluatedScan(scene) {
   ]);
   comparison(report);
   measurementTable(report.measurements);
-  orbit(scene, report.measurements, readPly(splat, true), readPly(sparse, false));
+  const object = report.object_splats ? readPly(await resource("object.ply", "arrayBuffer"), true) : null;
+  if (object) $("views-info").textContent += " Scores use the full scene before cropping.";
+  let surface = null;
+  if (report.mesh) {
+    const m = report.mesh;
+    const image = new Image();
+    image.src = "scan/texture.png";
+    const buffer = await resource("surface.bin", "arrayBuffer");
+    await image.decode();
+    if (buffer.byteLength !== m.triangles * 96) throw new Error("Incomplete surface data.");
+    surface = {image, buffer};
+    $("surface-panel").hidden = false;
+    stats("surface-stats", [
+      ["Triangles", integer(m.triangles)],
+      ["Texture coverage", format(m.texture_coverage_pct, 1, "%")],
+      ["Silhouette IoU", format(m.silhouette_iou, 3)],
+      ["Object PSNR · splats", format(m.splat_object_psnr, 2, " dB")],
+      ["Object PSNR · mesh", format(m.mesh_psnr, 2, " dB")],
+    ]);
+    $("coverage-note").textContent = (m.shape === "box" ? "Fitted rectangular box. " : "") +
+      (m.camera_span_deg < 65 ? "Limited camera motion. " : "") +
+      "Hidden surfaces are estimated and use a flat fill.";
+  }
+  orbit(scene, report.measurements, readPly(splat, true), readPly(sparse, false), object, surface);
 }
 
 async function showFewViewScan(scene) {

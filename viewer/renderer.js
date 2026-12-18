@@ -107,9 +107,9 @@ void main() {
   pixel = vec4(color.rgb * alpha, alpha);
 }`;
 
-function createProgram(gl) {
+function createProgram(gl, vertex = VERTEX, fragment = FRAGMENT) {
   const program = gl.createProgram();
-  for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
+  for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
     const shader = gl.createShader(type);
     gl.shaderSource(shader, source);
     gl.compileShader(shader);
@@ -132,8 +132,10 @@ export class Renderer {
       ["eye", "right", "up", "forward", "resolution", "focal", "cloud"]
         .map(name => [name, gl.getUniformLocation(this.program, name)])
     );
-    gl.bindVertexArray(gl.createVertexArray());
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    this.splatVAO = gl.createVertexArray();
+    this.splatBuffer = gl.createBuffer();
+    gl.bindVertexArray(this.splatVAO);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.splatBuffer);
     let offset = 0;
     [3, 3, 4, 4].forEach((size, i) => {
       gl.enableVertexAttribArray(i);
@@ -145,6 +147,70 @@ export class Renderer {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this.program);
     this.bins = new Uint32Array(2048);
+  }
+
+  setMesh(buffer, image) {
+    const gl = this.gl;
+    this.meshProgram = createProgram(gl, `#version 300 es
+      precision highp float;
+      layout(location=0) in vec3 position;
+      layout(location=1) in vec3 normal;
+      layout(location=2) in vec2 texCoord;
+      uniform vec3 eye, right, up, forward;
+      uniform vec2 resolution;
+      uniform float focal;
+      out vec2 uv;
+      out vec3 worldNormal;
+      void main() {
+        vec3 d = position - eye;
+        float z = dot(d, forward);
+        vec2 xy = vec2(dot(d,right), dot(d,up));
+        gl_Position = vec4(2. * focal * xy / resolution, z - .002, z);
+        uv = texCoord;
+        worldNormal = normal;
+      }`, `#version 300 es
+      precision highp float;
+      uniform sampler2D surface;
+      uniform vec3 right, up, forward;
+      in vec2 uv;
+      in vec3 worldNormal;
+      out vec4 pixel;
+      void main() {
+        vec3 light = normalize(up * .75 - right * .45 - forward);
+        float lambert = max(dot(normalize(worldNormal), light), 0.);
+        pixel = vec4(texture(surface, uv).rgb * (.74 + .33 * lambert), 1.);
+      }`);
+    this.meshVAO = gl.createVertexArray();
+    gl.bindVertexArray(this.meshVAO);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, buffer, gl.STATIC_DRAW);
+    this.meshCount = buffer.byteLength / 32;
+    for (const [i, size, offset] of [[0,3,0],[1,3,12],[2,2,24]]) {
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, size, gl.FLOAT, false, 32, offset);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.generateMipmap(gl.TEXTURE_2D);
+  }
+
+  drawMesh(camera) {
+    const gl = this.gl, program = this.meshProgram;
+    gl.useProgram(program);
+    gl.bindVertexArray(this.meshVAO);
+    gl.enable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.viewport(0, 0, camera.width, camera.height);
+    gl.clearColor(9/255, 13/255, 19/255, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    for (const key of ["eye","right","up","forward"]) {
+      gl.uniform3fv(gl.getUniformLocation(program,key),camera[key]);
+    }
+    gl.uniform2f(gl.getUniformLocation(program,"resolution"),camera.width,camera.height);
+    gl.uniform1f(gl.getUniformLocation(program,"focal"),camera.focal);
+    gl.drawArrays(gl.TRIANGLES, 0, this.meshCount);
   }
 
   sort({data, count}, forward) {
@@ -181,6 +247,11 @@ export class Renderer {
 
   draw(model, camera, cloud) {
     const {gl, uniform} = this;
+    gl.useProgram(this.program);
+    gl.bindVertexArray(this.splatVAO);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.splatBuffer);
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
     const {eye, right, up, forward, focal, width, height} = camera;
     gl.viewport(0, 0, width, height);
     gl.clearColor(9/255, 13/255, 19/255, 1);
